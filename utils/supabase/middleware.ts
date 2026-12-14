@@ -32,7 +32,8 @@ export async function updateSession(request: NextRequest) {
   }
 
   const endSession = async (reason: string) => {
-    await supabase.auth.signOut()
+    // scope local: hanya browser ini yang keluar; sesi di perangkat lain tidak ikut dicabut
+    await supabase.auth.signOut({ scope: 'local' })
     const redirect = redirectTo('/login', reason)
     // signOut tidak menghapus cookie bila Supabase tak terjangkau; hapus paksa supaya tidak berputar di /login
     request.cookies.getAll().forEach(({ name }) => name.startsWith('sb-') && redirect.cookies.delete(name))
@@ -40,7 +41,8 @@ export async function updateSession(request: NextRequest) {
     return redirect
   }
 
-  // getClaims memverifikasi JWT (dan me-refresh token yang kedaluwarsa)
+  // getClaims memverifikasi tanda tangan JWT secara lokal (dan me-refresh token yang kedaluwarsa).
+  // Sesi yang dicabut di server masih lolos di sini sampai tokennya habis; requireAdmin yang menolaknya.
   const { data } = await supabase.auth.getClaims()
   const claims = data?.claims
   const { pathname } = request.nextUrl
@@ -54,7 +56,9 @@ export async function updateSession(request: NextRequest) {
 
   // Setiap request dari admin yang masih login memperpanjang batas diam
   const activity = activityCookie(session.startedAt, now)
-  if (pathname === '/' || pathname === '/login') {
+  // /login tidak dialihkan ke /admin: untuk sesi yang sudah dicabut, halaman admin mengirim balik ke /login
+  // dan keduanya akan saling melempar tanpa henti
+  if (pathname === '/') {
     const redirect = redirectTo('/admin')
     redirect.cookies.set(ACTIVITY_COOKIE, activity, ACTIVITY_COOKIE_OPTIONS)
     return redirect
