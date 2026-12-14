@@ -1,12 +1,9 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { ACTIVITY_COOKIE, ACTIVITY_COOKIE_OPTIONS, activityCookie, checkSession, isAdminEmail } from '@/utils/session'
 
 export async function updateSession(request: NextRequest) {
-  let response = NextResponse.next({
-    request: {
-      headers: request.headers,
-    },
-  })
+  let response = NextResponse.next({ request })
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -17,30 +14,51 @@ export async function updateSession(request: NextRequest) {
           return request.cookies.getAll()
         },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => request.cookies.set(name, value))
-          response = NextResponse.next({
-            request: {
-              headers: request.headers,
-            },
-          })
-          cookiesToSet.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, options)
-          )
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
+          response = NextResponse.next({ request })
+          cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options))
         },
       },
     }
   )
 
-  // 1. Cek user login atau tidak
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  // 2. Jika user mencoba akses halaman /admin TAPI belum login
-  if (request.nextUrl.pathname.startsWith('/admin') && !user) {
-    // Tendang ke halaman login
-    return NextResponse.redirect(new URL('/login', request.url))
+  // Token yang di-refresh Supabase ada di `response`; ikutkan ke setiap redirect
+  const redirectTo = (path: string, reason?: string) => {
+    const url = new URL(path, request.url)
+    if (reason) url.searchParams.set('reason', reason)
+    const redirect = NextResponse.redirect(url)
+    response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie))
+    return redirect
   }
 
+  const endSession = async (reason: string) => {
+    await supabase.auth.signOut()
+    const redirect = redirectTo('/login', reason)
+    // signOut tidak menghapus cookie bila Supabase tak terjangkau; hapus paksa supaya tidak berputar di /login
+    request.cookies.getAll().forEach(({ name }) => name.startsWith('sb-') && redirect.cookies.delete(name))
+    redirect.cookies.delete(ACTIVITY_COOKIE)
+    return redirect
+  }
+
+  // getClaims memverifikasi JWT (dan me-refresh token yang kedaluwarsa)
+  const { data } = await supabase.auth.getClaims()
+  const claims = data?.claims
+  const { pathname } = request.nextUrl
+
+  if (!claims) return pathname === '/login' ? response : redirectTo('/login')
+  if (!isAdminEmail(claims.email)) return endSession('forbidden')
+
+  const now = Date.now()
+  const session = checkSession(claims.amr, request.cookies.get(ACTIVITY_COOKIE)?.value, now)
+  if (typeof session === 'string') return endSession(session)
+
+  // Setiap request dari admin yang masih login memperpanjang batas diam
+  const activity = activityCookie(session.startedAt, now)
+  if (pathname === '/' || pathname === '/login') {
+    const redirect = redirectTo('/admin')
+    redirect.cookies.set(ACTIVITY_COOKIE, activity, ACTIVITY_COOKIE_OPTIONS)
+    return redirect
+  }
+  response.cookies.set(ACTIVITY_COOKIE, activity, ACTIVITY_COOKIE_OPTIONS)
   return response
 }

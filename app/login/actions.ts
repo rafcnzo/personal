@@ -1,38 +1,52 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
+import { ACTIVITY_COOKIE, ACTIVITY_COOKIE_OPTIONS, activityCookie, isAdminEmail } from '@/utils/session'
 
-export async function login(formData: FormData) {
-  const supabase = await createClient()
-
-  // Ambil data dari form HTML
-  const email = formData.get('email') as string
-  const password = formData.get('password') as string
-
-  // Proses Login ke Supabase
-  const { error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
-  })
-
-  if (error) {
-    // Kalau gagal, balik ke login dengan pesan error
-    return redirect(`/login?error=${encodeURIComponent(error.message || 'Gagal login, cek email/password')}`)
+/** Mengembalikan pesan error untuk ditampilkan di form. Pesannya tetap, tidak pernah diambil dari URL. */
+export async function login(_previous: string | null, formData: FormData): Promise<string | null> {
+  const email = formData.get('email')
+  const password = formData.get('password')
+  if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
+    return 'Isi email dan password'
   }
 
-  // Kalau sukses, refresh cache & lempar ke admin
+  const supabase = await createClient()
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+  if (error) {
+    return error.status === 429
+      ? 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi'
+      : 'Email atau password salah'
+  }
+  if (!isAdminEmail(data.user.email)) {
+    await supabase.auth.signOut()
+    return 'Akun ini tidak punya akses ke panel admin'
+  }
+
+  const now = Date.now()
+  ;(await cookies()).set(ACTIVITY_COOKIE, activityCookie(now, now), ACTIVITY_COOKIE_OPTIONS)
   revalidatePath('/', 'layout')
   redirect('/admin')
 }
 
+async function endSession(target: string): Promise<never> {
+  const supabase = await createClient()
+  await supabase.auth.signOut()
+  ;(await cookies()).delete(ACTIVITY_COOKIE)
+  redirect(target)
+}
+
 export async function signOut() {
-    const supabase = await createClient()
-    
-    // Hapus sesi user
-    await supabase.auth.signOut()
-    
-    // Kembalikan ke halaman login
-    return redirect('/login')
-  }
+  await endSession('/login')
+}
+
+/** Dipanggil IdleLogout saat tab dibiarkan terbuka melewati batas diam */
+export async function endIdleSession() {
+  await endSession('/login?reason=idle')
+}
+
+/** Tanpa isi: request-nya sendiri yang memperpanjang cookie aktivitas lewat middleware */
+export async function keepAlive() {}

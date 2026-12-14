@@ -1,32 +1,24 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
-import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
-interface SubmitButtonProps {
-  children: React.ReactNode;
-  className?: string;
-  variant?: "default" | "destructive" | "outline" | "secondary" | "ghost" | "link";
-  size?: "default" | "sm" | "lg" | "icon";
-}
+type SubmitButtonProps = Omit<React.ComponentProps<typeof Button>, "type"> & {
+  /** Teks selama form dikirim */
+  pendingLabel?: string;
+};
 
-export function SubmitButton({ children, className, variant = "default", size = "default" }: SubmitButtonProps) {
-  // Hook ini otomatis tau status form induknya
+export function SubmitButton({ children, pendingLabel = "Menyimpan", disabled, ...props }: SubmitButtonProps) {
+  // useFormStatus membaca status form induknya
   const { pending } = useFormStatus();
 
   return (
-    <Button 
-      type="submit" 
-      disabled={pending} 
-      className={className} 
-      variant={variant}
-      size={size}
-    >
+    <Button type="submit" disabled={pending || disabled} {...props}>
       {pending ? (
         <>
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          Loading...
+          <Loader2 className="animate-spin" />
+          {pendingLabel}
         </>
       ) : (
         children

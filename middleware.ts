@@ -1,17 +1,11 @@
-import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { updateSession } from "@/utils/supabase/middleware";
 
 export function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-
-  // Redirect root (/) ke /admin
-  if (pathname === "/") {
-    return NextResponse.redirect(new URL("/admin", request.url));
-  }
-
-  return NextResponse.next();
+  return updateSession(request);
 }
 
 export const config = {
-  matcher: ["/"],
+  // Semua rute kecuali aset statis: server action bisa di-POST ke URL mana pun, jadi tidak boleh ada yang lolos
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|robots.txt).*)"],
 };
