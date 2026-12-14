@@ -1,36 +1,30 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
-import { createClient } from '@/utils/supabase/server'
+import { adminAction, int, oneOf, text, throwIf } from '@/utils/admin-action'
 
-export async function createSkill(formData: FormData) {
-  const supabase = await createClient()
-  
-  const name = formData.get('name') as string
-  const category = formData.get('category') as string
-  const percentage = parseInt(formData.get('percentage') as string)
-
-  await supabase.from('skills').insert({ name, category, percentage })
-  revalidatePath('/admin/skills')
-  revalidatePath('/')
+function skillFields(form: FormData) {
+  return {
+    name: text(form, 'name', 'Nama keahlian', { required: true, max: 80 }),
+    category: oneOf(form, 'category', 'Kategori', ['Hard Skill', 'Soft Skill']),
+    percentage: int(form.get('percentage'), 'Tingkat kemahiran', 1, 100),
+  }
 }
 
-export async function updateSkill(formData: FormData) {
-  const supabase = await createClient()
-  
-  const id = formData.get('id') as string
-  const name = formData.get('name') as string
-  const category = formData.get('category') as string
-  const percentage = parseInt(formData.get('percentage') as string)
+export async function createSkill(form: FormData) {
+  return adminAction('Keahlian ditambahkan', async (supabase) => {
+    throwIf((await supabase.from('skills').insert(skillFields(form))).error)
+  })
+}
 
-  await supabase.from('skills').update({ name, category, percentage }).eq('id', id)
-  revalidatePath('/admin/skills')
-  revalidatePath('/')
+export async function updateSkill(form: FormData) {
+  return adminAction('Keahlian diperbarui', async (supabase) => {
+    const id = int(form.get('id'), 'ID keahlian')
+    throwIf((await supabase.from('skills').update(skillFields(form)).eq('id', id)).error)
+  })
 }
 
 export async function deleteSkill(id: number) {
-  const supabase = await createClient()
-  await supabase.from('skills').delete().eq('id', id)
-  revalidatePath('/admin/skills')
-  revalidatePath('/')
+  return adminAction('Keahlian dihapus', async (supabase) => {
+    throwIf((await supabase.from('skills').delete().eq('id', int(id, 'ID keahlian'))).error)
+  })
 }

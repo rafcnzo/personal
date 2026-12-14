@@ -1,26 +1,21 @@
-import { createClient } from "@/utils/supabase/server";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { SettingsForm } from "./settings-form"; // <-- Import Client Form
+import { PageHeader } from "@/components/admin/page-header"
+import { requireAdmin } from "@/utils/supabase/server"
+import { SettingsForm, type Biodata } from "./settings-form"
+
+export const metadata = { title: "Profil" }
 
 export default async function SettingsPage() {
-  const supabase = await createClient();
-  const { data: biodata } = await supabase.from("biodata").select("*").eq("id", 1).single();
+  const { supabase } = await requireAdmin()
+  const { data: biodata, error } = await supabase.from("biodata").select("*").eq("id", 1).single<Biodata>()
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
-        <p className="text-muted-foreground text-sm">Kelola informasi profil dan data pribadi kamu</p>
-      </div>
-      
-      <Card className="border-border/50">
-        <CardHeader>
-          <CardTitle className="text-xl">Informasi Profil</CardTitle>
-          <CardDescription>Perubahan akan langsung mengubah tampilan website public kamu</CardDescription>
-        </CardHeader>
-        
+    <>
+      <PageHeader title="Profil" description="Nama, deskripsi, kontak, dan CV yang tampil di situs portofolio" />
+      {error || !biodata ? (
+        <p className="text-sm text-destructive">Gagal memuat profil{error ? `: ${error.message}` : ""}</p>
+      ) : (
         <SettingsForm biodata={biodata} />
-      </Card>
-    </div>
-  );
+      )}
+    </>
+  )
 }

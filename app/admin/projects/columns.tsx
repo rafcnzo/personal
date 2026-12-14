@@ -1,157 +1,102 @@
 "use client"
 
+import { Fragment } from "react"
 import { ColumnDef } from "@tanstack/react-table"
-import { ProjectSheet } from "@/components/admin/project-sheet"
+import { ArrowUpRight } from "lucide-react"
 import { DeleteButton } from "@/components/admin/delete-button"
-import { ExternalLink } from "lucide-react"
+import { ProjectSheet } from "@/components/admin/project-sheet"
+import { StatusDot } from "@/components/admin/status-dot"
+import { parseImagePaths, parseStack, type Project } from "@/lib/projects"
+import { deleteProject } from "./actions"
 
-function parseImagePaths(value: string | null | undefined): string[] {
-  if (!value || value.trim() === "") return []
-  try {
-    const parsed = JSON.parse(value) as unknown
-    return Array.isArray(parsed) ? parsed.filter((u): u is string => typeof u === "string") : []
-  } catch {
-    return []
-  }
-}
-
-// Perbaikan Tipe Data agar sinkron dengan ProjectSheet
-export type Project = {
-  id: number
-  created_at: string
-  title?: string // Ubah dari string | null ke optional string
-  category?: string
-  status?: string
-  image_path?: string
-  url_link?: string
-  stack?: any 
-}
+const empty = <span className="text-muted-foreground">—</span>
 
 export const columns: ColumnDef<Project>[] = [
   {
-    accessorKey: "index",
-    header: "No",
-    cell: ({ row }) => <div>{row.index + 1}</div>,
-  },
-  {
     accessorKey: "title",
-    header: "Judul Project",
-    cell: ({ row }) => <div className="font-medium">{row.getValue("title") || "No Title"}</div>,
+    header: "Judul",
+    cell: ({ row }) => (
+      <div className="w-64 whitespace-normal">
+        <p className="font-medium">{row.original.title || "Tanpa judul"}</p>
+        <p className="text-xs text-muted-foreground">{row.original.category || "Tanpa kategori"}</p>
+      </div>
+    ),
   },
   {
-    accessorKey: "category",
-    header: "Kategori",
-    cell: ({ row }) => <div>{row.getValue("category") || "—"}</div>,
+    accessorKey: "status",
+    header: "Status",
+    cell: ({ row }) => <StatusDot status={row.original.status} />,
   },
   {
     accessorKey: "image_path",
     header: "Gambar",
     cell: ({ row }) => {
-      const urls = parseImagePaths(row.getValue("image_path") as string | null)
-      if (urls.length === 0) return <span className="text-muted-foreground text-sm">—</span>
+      const urls = parseImagePaths(row.original.image_path)
+      if (urls.length === 0) return empty
       return (
-        <div className="flex -space-x-2">
-          {urls.slice(0, 3).map((url, i) => (
-            <div
-              key={i}
-              className="relative size-9 rounded-md border-2 border-background overflow-hidden bg-muted shrink-0"
-            >
-              <img src={url} alt="" className="size-full object-cover" />
-            </div>
+        <div className="flex items-center gap-1">
+          {urls.slice(0, 3).map((url) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={url} src={url} alt="" className="size-9 rounded-md border object-cover" />
           ))}
           {urls.length > 3 && (
-            <span className="flex size-9 items-center justify-center rounded-md bg-muted text-xs font-medium border-2 border-background">
-              +{urls.length - 3}
-            </span>
+            <span className="pl-1 font-mono text-xs text-muted-foreground">+{urls.length - 3}</span>
           )}
         </div>
       )
     },
   },
   {
-    accessorKey: "url_link",
-    header: "Link",
+    accessorKey: "stack",
+    header: "Tech stack",
     cell: ({ row }) => {
-      const url = row.getValue("url_link") as string | undefined
-      if (!url) return <span className="text-muted-foreground text-sm">—</span>
+      const stack = parseStack(row.original.stack)
+      if (stack.length === 0) return empty
       return (
-        <a 
-          href={url} 
-          target="_blank" 
+        <p className="w-56 whitespace-normal font-mono text-xs leading-relaxed text-muted-foreground">
+          {stack.map((item, index) => (
+            <Fragment key={item}>
+              <span className="whitespace-nowrap">{item}</span>
+              {/* pemisah di luar span supaya baris hanya patah di antara nama teknologi */}
+              {index < stack.length - 1 && " · "}
+            </Fragment>
+          ))}
+        </p>
+      )
+    },
+  },
+  {
+    accessorKey: "url_link",
+    header: "Tautan",
+    cell: ({ row }) => {
+      const url = row.original.url_link
+      // hanya http(s) yang dijadikan tautan; data lama belum tentu tervalidasi
+      if (!url || !/^https?:\/\//i.test(url)) return empty
+      return (
+        <a
+          href={url}
+          target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-1 text-blue-600 hover:underline text-sm"
+          className="inline-flex items-center gap-1 text-sm underline-offset-4 hover:underline"
         >
-          View <ExternalLink className="size-3" />
+          Buka <ArrowUpRight className="size-4" strokeWidth={1.5} />
         </a>
       )
     },
   },
   {
-    accessorKey: "status",
-    header: "Status",
-    cell: ({ row }) => {
-      const status = (row.getValue("status") as string) || "Draft"
-
-      let colorClass = "bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
-      if (status === "Completed") colorClass = "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300 border border-green-200 dark:border-green-800"
-      if (status === "In Progress") colorClass = "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
-      if (status === "Draft") colorClass = "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
-
-      return (
-        <span className={`px-3 py-1 rounded-full text-xs font-medium ${colorClass}`}>
-          {status}
-        </span>
-      )
-    },
-  },
-  {
-    accessorKey: "stack",
-    header: "Stack",
-    cell: ({ row }) => {
-      const stack = row.getValue("stack")
-      if (!stack) return <span className="text-muted-foreground text-sm">—</span>
-      
-      let stackArr: string[] = []
-      
-      if (Array.isArray(stack)) {
-        stackArr = stack
-      } else if (typeof stack === "object" && stack !== null) {
-        // Gunakan type assertion record untuk menghindari error "Property does not exist on type object"
-        const s = stack as Record<string, any>
-        const potentialArray = s.tech || s.stack || s.data
-        if (Array.isArray(potentialArray)) {
-          stackArr = potentialArray
-        }
-      }
-
-      if (stackArr.length === 0) return <span className="text-muted-foreground text-sm">—</span>
-      
-      return (
-        <div className="flex flex-wrap gap-1 max-w-[200px]">
-          {stackArr.map((tech, i) => (
-            <span
-              key={i}
-              className="px-2 py-0.5 bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300 rounded text-[10px] border border-slate-200 dark:border-slate-700"
-            >
-              {tech}
-            </span>
-          ))}
-        </div>
-      )
-    },
-  },
-  {
     id: "actions",
-    header: () => <div className="text-right">Aksi</div>,
-    cell: ({ row }) => {
-      const project = row.original
-
-      return (
-        <div className="flex justify-end gap-2">
-          <ProjectSheet project={project} />
-          <DeleteButton id={project.id} />
-        </div>
-      )
-    },
+    header: () => <span className="sr-only">Aksi</span>,
+    cell: ({ row }) => (
+      <div className="flex justify-end gap-1">
+        <ProjectSheet project={row.original} />
+        <DeleteButton
+          id={row.original.id}
+          action={deleteProject}
+          label="proyek"
+          description="Proyek beserta gambarnya dihapus permanen dan tidak bisa dikembalikan."
+        />
+      </div>
+    ),
   },
 ]

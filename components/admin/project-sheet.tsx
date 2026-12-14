@@ -1,268 +1,166 @@
 'use client'
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
+import { Pencil, Plus, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-  SheetFooter,
-  SheetClose
 } from "@/components/ui/sheet"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { createProject, updateProject } from "@/app/admin/projects/actions"
+import { notify } from "@/components/admin/delete-button"
+import { FormField } from "@/components/admin/form-field"
 import { SubmitButton } from "@/components/submit-button"
-import { Plus, Pencil, ImagePlus, X, Link as LinkIcon, Cpu } from "lucide-react"
-import { toast } from "sonner"
-
-function parseImagePaths(value: string | null | undefined): string[] {
-  if (!value || value.trim() === '') return []
-  try {
-    const parsed = JSON.parse(value) as unknown
-    return Array.isArray(parsed) ? parsed.filter((u): u is string => typeof u === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-// Sinkronisasi tipe data dengan columns.tsx
-type Project = {
-  id?: number
-  title?: string
-  category?: string
-  status?: string
-  image_path?: string | null
-  url_link?: string
-  stack?: any
-}
+import { PROJECT_STATUSES, STATUS_LABELS, parseImagePaths, parseStack, type Project } from "@/lib/projects"
 
 export function ProjectSheet({ project }: { project?: Project }) {
   const [open, setOpen] = useState(false)
   const [existingImages, setExistingImages] = useState<string[]>([])
   const [stacks, setStacks] = useState<string[]>([])
   const [stackInput, setStackInput] = useState("")
-  
-  const isEdit = !!project
 
-  useEffect(() => {
-    if (open) {
-      if (project?.image_path) {
-        setExistingImages(parseImagePaths(project.image_path))
-      } else {
-        setExistingImages([])
-      }
-
-      // Handle parsing stack saat edit
-      if (project?.stack) {
-        if (Array.isArray(project.stack)) {
-          setStacks(project.stack)
-        } else if (typeof project.stack === 'object' && Array.isArray(project.stack.tech)) {
-          setStacks(project.stack.tech)
-        }
-      } else {
-        setStacks([])
-      }
-    }
-  }, [open, project])
-
-  const addStack = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && stackInput.trim() !== '') {
-      e.preventDefault()
-      if (!stacks.includes(stackInput.trim())) {
-        setStacks([...stacks, stackInput.trim()])
-      }
+  // Setiap kali dibuka, mulai lagi dari data tersimpan
+  function handleOpenChange(next: boolean) {
+    if (next) {
+      setExistingImages(parseImagePaths(project?.image_path))
+      setStacks(parseStack(project?.stack))
       setStackInput("")
     }
+    setOpen(next)
   }
 
-  const removeStack = (index: number) => {
-    setStacks(stacks.filter((_, i) => i !== index))
+  function addStack() {
+    const value = stackInput.trim()
+    if (value && !stacks.includes(value)) setStacks([...stacks, value])
+    setStackInput("")
   }
 
   async function handleSubmit(formData: FormData) {
-    try {
-      // Masukkan stack array sebagai JSON string agar action bisa memprosesnya
-      formData.append('stack', JSON.stringify(stacks))
-      
-      if (isEdit) {
-        await updateProject(formData)
-        toast.success("Project berhasil diupdate!")
-      } else {
-        await createProject(formData)
-        toast.success("Project berhasil dibuat!")
-      }
-      setOpen(false)
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Gagal menyimpan")
-    }
+    formData.set("stack", JSON.stringify(stacks))
+    formData.set("existing_images", JSON.stringify(existingImages))
+    if (await notify(project ? updateProject(formData) : createProject(formData))) setOpen(false)
   }
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetTrigger asChild>
-        {isEdit ? (
-          <Button variant="outline" size="icon" className="size-8">
-            <Pencil className="h-4 w-4" />
+        {project ? (
+          <Button variant="ghost" size="icon-sm" aria-label="Ubah proyek" className="text-muted-foreground">
+            <Pencil strokeWidth={1.5} />
           </Button>
         ) : (
           <Button>
-            <Plus className="mr-2 h-4 w-4" /> Tambah Project
+            <Plus strokeWidth={1.5} /> Tambah proyek
           </Button>
         )}
       </SheetTrigger>
-      
-      <SheetContent className="flex flex-col w-full sm:max-w-lg">
+
+      <SheetContent className="sm:max-w-lg">
         <SheetHeader>
-          <SheetTitle className="text-xl tracking-tight">{isEdit ? "Edit Project" : "Project Baru"}</SheetTitle>
-          <SheetDescription className="text-muted-foreground text-sm leading-relaxed">
-            {isEdit ? "Ubah detail project di sini." : "Tambahkan project baru ke portofolio kamu."}
-          </SheetDescription>
+          <SheetTitle className="text-lg font-medium">{project ? "Ubah proyek" : "Proyek baru"}</SheetTitle>
+          <SheetDescription>Tampil di halaman portofolio setelah disimpan</SheetDescription>
         </SheetHeader>
 
-        <form action={handleSubmit} className="flex flex-col flex-1 min-h-0 mt-6">
-          {isEdit && <input type="hidden" name="id" value={project.id} />}
-          <input type="hidden" name="existing_images" value={JSON.stringify(existingImages)} />
+        <form action={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          {project && <input type="hidden" name="id" value={project.id} />}
 
-          <div className="flex-1 overflow-y-auto px-1">
-            <div className="space-y-6 pb-8">
-              {/* Judul */}
-              <div className="space-y-2">
-                <Label htmlFor="title" className="font-medium text-sm">Judul Project</Label>
-                <Input
-                  id="title"
-                  name="title"
-                  defaultValue={project?.title}
-                  required
-                  placeholder="Contoh: Website Toko Online"
-                  className="h-10 rounded-lg"
-                />
-              </div>
+          <div className="flex-1 space-y-6 overflow-y-auto px-6 pb-6">
+            <FormField label="Judul" htmlFor="title">
+              <Input id="title" name="title" defaultValue={project?.title ?? ""} required maxLength={200} />
+            </FormField>
 
-              {/* Kategori & Status */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="category" className="font-medium text-sm">Kategori</Label>
-                  <Input
-                    id="category"
-                    name="category"
-                    defaultValue={project?.category}
-                    required
-                    placeholder="Web App"
-                    className="h-10 rounded-lg"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="status" className="font-medium text-sm">Status</Label>
-                  <Select name="status" defaultValue={project?.status || "Draft"}>
-                    <SelectTrigger className="h-10 rounded-lg">
-                      <SelectValue placeholder="Pilih status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Draft">Draft</SelectItem>
-                      <SelectItem value="In Progress">In Progress</SelectItem>
-                      <SelectItem value="Completed">Completed</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              {/* URL Link */}
-              <div className="space-y-2">
-                <Label htmlFor="url_link" className="font-medium text-sm flex items-center gap-2">
-                  <LinkIcon className="size-3.5" /> URL Link (Opsional)
-                </Label>
-                <Input
-                  id="url_link"
-                  name="url_link"
-                  type="url"
-                  defaultValue={project?.url_link}
-                  placeholder="https://github.com/... atau https://demo.com"
-                  className="h-10 rounded-lg"
-                />
-              </div>
-
-              {/* Tech Stack (Tag Input) */}
-              <div className="space-y-2">
-                <Label className="font-medium text-sm flex items-center gap-2">
-                  <Cpu className="size-3.5" /> Tech Stack
-                </Label>
-                <div className="flex flex-wrap gap-2 p-2 min-h-12 border rounded-lg bg-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 transition-all">
-                  {stacks.map((s, i) => (
-                    <span key={i} className="flex items-center gap-1 px-2 py-1 bg-secondary text-secondary-foreground rounded-md text-xs font-medium border border-border">
-                      {s}
-                      <button type="button" onClick={() => removeStack(i)} className="hover:text-destructive">
-                        <X className="size-3" />
-                      </button>
-                    </span>
-                  ))}
-                  <input
-                    value={stackInput}
-                    onChange={(e) => setStackInput(e.target.value)}
-                    onKeyDown={addStack}
-                    placeholder={stacks.length === 0 ? "Ketik stack lalu Enter (misal: Laravel)" : "Tambah lagi..."}
-                    className="flex-1 bg-transparent outline-none text-sm min-w-[120px]"
-                  />
-                </div>
-                <p className="text-[10px] text-muted-foreground italic">*Tekan Enter untuk menambahkan teknologi.</p>
-              </div>
-
-              {/* Gambar */}
-              <div className="space-y-3">
-                <Label className="font-medium text-sm flex items-center gap-2">
-                  <ImagePlus className="size-3.5" /> Gambar Project
-                </Label>
-                
-                {existingImages.length > 0 && (
-                  <div className="grid grid-cols-4 gap-2">
-                    {existingImages.map((url, index) => (
-                      <div
-                        key={`${url}-${index}`}
-                        className="relative group rounded-lg overflow-hidden border border-border bg-muted/30 aspect-square"
-                      >
-                        <img src={url} alt="" className="size-full object-cover" />
-                        <button
-                          type="button"
-                          onClick={() => setExistingImages(prev => prev.filter((_, i) => i !== index))}
-                          className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity"
-                        >
-                          <X className="size-5 text-white" />
-                        </button>
-                      </div>
+            <div className="grid grid-cols-2 gap-4">
+              <FormField label="Kategori" htmlFor="category">
+                <Input id="category" name="category" defaultValue={project?.category ?? ""} required maxLength={80} placeholder="Web app" />
+              </FormField>
+              <FormField label="Status" htmlFor="status">
+                <Select name="status" defaultValue={project?.status || "Draft"}>
+                  <SelectTrigger id="status" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PROJECT_STATUSES.map((status) => (
+                      <SelectItem key={status} value={status}>
+                        {STATUS_LABELS[status]}
+                      </SelectItem>
                     ))}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-2">
-                  <Input
-                    id="images"
-                    name="images"
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="h-10 rounded-lg cursor-pointer file:mr-2 file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-primary-foreground"
-                  />
-                </div>
-                <p className="text-[10px] text-muted-foreground">Support multiple upload. Format: JPG, PNG, WebP.</p>
-              </div>
+                  </SelectContent>
+                </Select>
+              </FormField>
             </div>
+
+            <FormField label="Tautan" htmlFor="url_link" hint="Opsional. Alamat demo atau repositori">
+              <Input id="url_link" name="url_link" type="url" defaultValue={project?.url_link ?? ""} placeholder="https://" />
+            </FormField>
+
+            <FormField label="Tech stack" htmlFor="stack_input" hint="Tekan Enter untuk menambahkan">
+              <div className="flex min-h-9 flex-wrap gap-2 rounded-md border border-input px-2 py-1.5 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+                {stacks.map((stack) => (
+                  <span key={stack} className="flex items-center gap-1 rounded bg-muted px-2 py-0.5 font-mono text-xs">
+                    {stack}
+                    <button
+                      type="button"
+                      aria-label={`Hapus ${stack}`}
+                      onClick={() => setStacks(stacks.filter((item) => item !== stack))}
+                      className="text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+                <input
+                  id="stack_input"
+                  value={stackInput}
+                  maxLength={40}
+                  onChange={(event) => setStackInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return
+                    event.preventDefault()
+                    addStack()
+                  }}
+                  onBlur={addStack}
+                  placeholder={stacks.length === 0 ? "Laravel" : ""}
+                  className="min-w-24 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                />
+              </div>
+            </FormField>
+
+            <FormField label="Gambar" htmlFor="images" hint="JPG, PNG, atau WebP. Maksimal 4 MB per gambar">
+              {existingImages.length > 0 && (
+                <ul className="grid grid-cols-4 gap-2">
+                  {existingImages.map((url) => (
+                    <li key={url} className="relative aspect-square overflow-hidden rounded-md border">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={url} alt="" className="size-full object-cover" />
+                      <button
+                        type="button"
+                        aria-label="Hapus gambar"
+                        onClick={() => setExistingImages(existingImages.filter((item) => item !== url))}
+                        className="absolute right-1 top-1 flex size-6 items-center justify-center rounded bg-black/70 text-white transition-colors hover:bg-black"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Input id="images" name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple />
+            </FormField>
           </div>
 
-          <SheetFooter className="pt-4 border-t mt-auto">
+          <SheetFooter>
             <SheetClose asChild>
-              <Button variant="outline" type="button" className="rounded-lg">Batal</Button>
+              <Button variant="outline" type="button">Batal</Button>
             </SheetClose>
-            <SubmitButton className="rounded-lg px-8">Simpan Project</SubmitButton>
+            <SubmitButton>Simpan</SubmitButton>
           </SheetFooter>
         </form>
       </SheetContent>

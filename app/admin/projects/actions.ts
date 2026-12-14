@@ -1,136 +1,68 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
-import { createClient } from '@/utils/supabase/server'
+import { adminAction, httpUrl, int, oneOf, text, throwIf, type AdminSupabase } from '@/utils/admin-action'
+import { IMAGE_TYPES, formFiles, removePublicFiles, uploadPublicFile } from '@/utils/upload'
+import { PROJECT_STATUSES, parseImagePaths } from '@/lib/projects'
 
-const BUCKET = 'portofolio_files'
-
-function parseImagePaths(value: string | null): string[] {
-  if (!value || value.trim() === '') return []
+function projectFields(form: FormData) {
+  let stack: unknown = []
   try {
-    const parsed = JSON.parse(value) as unknown
-    return Array.isArray(parsed) ? parsed.filter((u): u is string => typeof u === 'string') : []
+    stack = JSON.parse(text(form, 'stack', 'Tech stack', { max: 2000 }) || '[]')
   } catch {
-    return []
+    throw new Error('Tech stack tidak valid')
+  }
+  if (!Array.isArray(stack) || stack.length > 30 || stack.some((item) => typeof item !== 'string' || item.length > 40)) {
+    throw new Error('Tech stack tidak valid')
+  }
+
+  return {
+    title: text(form, 'title', 'Judul', { required: true }),
+    category: text(form, 'category', 'Kategori', { required: true, max: 80 }),
+    status: oneOf(form, 'status', 'Status', PROJECT_STATUSES),
+    url_link: httpUrl(form, 'url_link', 'Tautan'),
+    stack: stack as string[],
   }
 }
 
-async function uploadProjectImages(supabase: Awaited<ReturnType<typeof createClient>>, files: File[]): Promise<string[]> {
-  const urls: string[] = []
-  for (const file of files) {
-    if (!file.size) continue
-    const ext = file.name.split('.').pop() || 'jpg'
-    const fileName = `projects/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
-    const { data, error } = await supabase.storage
-      .from(BUCKET)
-      .upload(fileName, file, { cacheControl: '3600', upsert: false })
-    if (error) throw new Error(`Gagal upload ${file.name}: ${error.message}`)
-    const { data: urlData } = supabase.storage.from(BUCKET).getPublicUrl(data.path)
-    urls.push(urlData.publicUrl)
-  }
-  return urls
+function uploadImages(supabase: AdminSupabase, form: FormData) {
+  return Promise.all(
+    formFiles(form, 'images').map((file) => uploadPublicFile(supabase, file, 'projects/image', IMAGE_TYPES, 4))
+  )
 }
 
-export async function createProject(formData: FormData) {
-  try {
-    const supabase = await createClient()
+const toImagePath = (urls: string[]) => (urls.length ? JSON.stringify(urls) : null)
 
-    const title = formData.get('title') as string
-    const category = formData.get('category') as string
-    const status = formData.get('status') as string
-    const url_link = formData.get('url_link') as string // Tambahan: URL Link
-
-    // Menangani Multiple Stack
-    // Jika frontend mengirim stack[] atau banyak input bernama 'stack'
-    const stackRaw = formData.getAll('stack') as string[]
-    // Jika frontend mengirim JSON string (misal dari state react)
-    const stack = stackRaw.length === 1 && stackRaw[0].startsWith('[') 
-      ? JSON.parse(stackRaw[0]) 
-      : stackRaw
-
-    const files = (formData.getAll('images') as File[]).filter(f => f && f.size > 0)
-    const uploadedUrls = await uploadProjectImages(supabase, files)
-    const image_path = uploadedUrls.length ? JSON.stringify(uploadedUrls) : null
-
-    const { error } = await supabase.from('projects').insert({
-      title,
-      category,
-      status,
-      url_link, // Simpan URL Link
-      stack,    // Simpan JSONB Array
-      image_path,
-    })
-
-    if (error) throw new Error(error.message)
-    revalidatePath('/admin/projects')
-  } catch (e) {
-    throw e
-  }
+export async function createProject(form: FormData) {
+  return adminAction('Proyek ditambahkan', async (supabase) => {
+    const fields = projectFields(form)
+    const image_path = toImagePath(await uploadImages(supabase, form))
+    throwIf((await supabase.from('projects').insert({ ...fields, image_path })).error)
+  })
 }
 
-export async function updateProject(formData: FormData) {
-  try {
-    const supabase = await createClient()
+export async function updateProject(form: FormData) {
+  return adminAction('Proyek diperbarui', async (supabase) => {
+    const id = int(form.get('id'), 'ID proyek')
+    const fields = projectFields(form)
 
-    const id = formData.get('id') as string
-    const title = formData.get('title') as string
-    const category = formData.get('category') as string
-    const status = formData.get('status') as string
-    const url_link = formData.get('url_link') as string // Tambahan: URL Link
+    const { data: current, error } = await supabase.from('projects').select('image_path').eq('id', id).single()
+    throwIf(error)
+    const currentUrls = parseImagePaths(current?.image_path)
+    // Hanya gambar yang memang milik proyek ini yang boleh dipertahankan, bukan URL sembarang dari form
+    const requested = parseImagePaths(text(form, 'existing_images', 'Gambar', { max: 20000 }))
+    const kept = currentUrls.filter((url) => requested.includes(url))
 
-    // Menangani Multiple Stack
-    const stackRaw = formData.getAll('stack') as string[]
-    const stack = stackRaw.length === 1 && stackRaw[0].startsWith('[') 
-      ? JSON.parse(stackRaw[0]) 
-      : stackRaw
-
-    const existingJson = formData.get('existing_images') as string | null
-    const keepUrls = parseImagePaths(existingJson || null)
-    const newFiles = (formData.getAll('images') as File[]).filter(f => f && f.size > 0)
-    const newUrls = await uploadProjectImages(supabase, newFiles)
-    const allUrls = [...keepUrls, ...newUrls]
-    const image_path = allUrls.length ? JSON.stringify(allUrls) : null
-
-    const { error } = await supabase
-      .from('projects')
-      .update({ 
-        title, 
-        category, 
-        status, 
-        url_link, // Update URL Link
-        stack,    // Update JSONB Array
-        image_path 
-      })
-      .eq('id', id)
-
-    if (error) throw new Error(error.message)
-    revalidatePath('/admin/projects')
-  } catch (e) {
-    throw e
-  }
+    const image_path = toImagePath([...kept, ...(await uploadImages(supabase, form))])
+    throwIf((await supabase.from('projects').update({ ...fields, image_path }).eq('id', id)).error)
+    await removePublicFiles(supabase, currentUrls.filter((url) => !kept.includes(url)))
+  })
 }
 
 export async function deleteProject(id: number) {
-  try {
-    const supabase = await createClient()
-    
-    // Ambil data project dulu untuk menghapus gambar di storage (opsional tapi disarankan)
-    const { data: project } = await supabase
-      .from('projects')
-      .select('image_path')
-      .eq('id', id)
-      .single()
-
-    if (project?.image_path) {
-      const paths = parseImagePaths(project.image_path)
-      // Logika hapus file dari storage bisa ditambahkan di sini
-    }
-
-    const { error } = await supabase.from('projects').delete().eq('id', id)
-    if (error) throw new Error(error.message)
-
-    revalidatePath('/admin/projects')
-  } catch (e) {
-    throw e
-  }
+  return adminAction('Proyek dihapus', async (supabase) => {
+    const projectId = int(id, 'ID proyek')
+    const { data: project } = await supabase.from('projects').select('image_path').eq('id', projectId).single()
+    throwIf((await supabase.from('projects').delete().eq('id', projectId)).error)
+    await removePublicFiles(supabase, parseImagePaths(project?.image_path))
+  })
 }
