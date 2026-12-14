@@ -22,7 +22,7 @@ export async function login(_previous: string | null, formData: FormData): Promi
       : 'Email atau password salah'
   }
   if (!isAdminEmail(data.user.email)) {
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     return 'Akun ini tidak punya akses ke panel admin'
   }
 
@@ -34,7 +34,8 @@ export async function login(_previous: string | null, formData: FormData): Promi
 
 async function endSession(target: string): Promise<never> {
   const supabase = await createClient()
-  await supabase.auth.signOut()
+  // scope local: keluar di browser ini tidak mencabut sesi di perangkat lain
+  await supabase.auth.signOut({ scope: 'local' })
   ;(await cookies()).delete(ACTIVITY_COOKIE)
   redirect(target)
 }
