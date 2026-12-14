@@ -16,6 +16,7 @@ export type Project = {
   status: string | null
   image_path: string | null
   url_link: string | null
+  description: string | null
   stack: unknown
 }
 
