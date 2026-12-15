@@ -20,6 +20,7 @@ function projectFields(form: FormData) {
     category: text(form, 'category', 'Kategori', { required: true, max: 80 }),
     status: oneOf(form, 'status', 'Status', PROJECT_STATUSES),
     url_link: httpUrl(form, 'url_link', 'Tautan'),
+    description: text(form, 'description', 'Deskripsi', { max: 2000 }) || null,
     stack: stack as string[],
   }
 }

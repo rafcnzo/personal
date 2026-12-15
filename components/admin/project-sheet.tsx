@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Pencil, Plus, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import {
   Sheet,
   SheetClose,
@@ -99,6 +100,10 @@ export function ProjectSheet({ project }: { project?: Project }) {
 
             <FormField label="Tautan" htmlFor="url_link" hint="Opsional. Alamat demo atau repositori">
               <Input id="url_link" name="url_link" type="url" defaultValue={project?.url_link ?? ""} placeholder="https://" />
+            </FormField>
+
+            <FormField label="Deskripsi" htmlFor="description" hint="Opsional. Tampil di sisi belakang lembar proyek di situs">
+              <Textarea id="description" name="description" defaultValue={project?.description ?? ""} rows={5} maxLength={2000} />
             </FormField>
 
             <FormField label="Tech stack" htmlFor="stack_input" hint="Tekan Enter untuk menambahkan">
